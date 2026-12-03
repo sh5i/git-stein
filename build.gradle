@@ -18,13 +18,14 @@ repositories {
 
 java {
     withSourcesJar()
-    toolchain {
-        // v55 (Java 11, LTS)
-        // v61 (Java 17, LTS)
-        // v65 (Java 21, LTS)
-        // v69 (Java 25, LTS)
-        languageVersion = JavaLanguageVersion.of(17)
-    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    // v55 (Java 11, LTS)
+    // v61 (Java 17, LTS)
+    // v65 (Java 21, LTS)
+    // v69 (Java 25, LTS)
+    options.release = 17
 }
 
 dependencies {
