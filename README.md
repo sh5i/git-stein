@@ -45,23 +45,36 @@ $ git stein path/to/source-repo -o path/to/target-repo \
 
 ### Using an external command
 
-`@convert` supports three modes for delegating to external tools:
+`@convert --cmd` runs a command line by `/bin/sh -c`, giving it the filename as `$1` (and in the `GIT_STEIN_NAME` environment variable).
+How the blob goes in and how the result comes out are chosen independently:
 
-**Command mode** (default): writes the blob to a temporary file, runs the command, and collects all output files.
-Use this when the command expects file arguments.
+| | result: files left in the directory | result: stdout (`--stdout`) |
+|---|---|---|
+| **input: a file** | default | `--stdout` |
+| **input: stdin (`--stdin`)** | `--stdin` | `--filter` (= `--stdin --stdout`) |
+
+Except with `--filter`, the command runs in a temporary directory, which holds the input file unless `--stdin` is given.
+If the command exits with a nonzero status, the blob is left untouched.
+
+For a command that reads a file argument and writes to stdout:
 ```
 $ git stein path/to/repo -o path/to/out \
-  @convert --cmd='prettier --write' --pattern='*.js'
+  @convert --cmd='expand -t 4 "$1"' --stdout --pattern='*.c'
 ```
 
-**Filter mode** (`--filter`): pipes the blob to stdin and captures stdout.
-Use this for stream-oriented tools.
+For a command that rewrites the file in place (the files left become the result, so it may also rename, split, or delete it):
+```
+$ git stein path/to/repo -o path/to/out \
+  @convert --cmd='prettier --write "$1"' --pattern='*.js'
+```
+
+For a stream-oriented tool:
 ```
 $ git stein path/to/repo -o path/to/out \
   @convert --cmd='tr a-z A-Z' --filter --pattern='*.txt'
 ```
 
-**Endpoint mode** (`--endpoint`): POSTs the blob to an HTTP API and uses the response.
+With `--endpoint`, the blob is POSTed to an HTTP API and the response is used.
 Use this for remote services.
 ```
 $ git stein path/to/repo -o path/to/out \
@@ -200,10 +213,12 @@ Options to limit the target:
 A general-purpose blob converter via external runnables or HTTP Web API.
 
 Options:
-- `--cmd=<cmdline>`: Command with arguments. The blob is written to a temporary file and the command is executed.
+- `--cmd=<cmdline>`: Command line run by `/bin/sh -c`, with the filename as `$1` and in `GIT_STEIN_NAME`. By default, the blob is written to that file in a temporary directory, and all files left in the directory become the result.
 - `--endpoint=<url>`: HTTP Web API endpoint. The blob is POSTed and the response body is used as the result.
-- `--filter`: Filter mode (with `--cmd`). The blob is piped to stdin and stdout is captured.
-- `--no-shell`: Do not wrap the command with `/bin/sh -c`.
+- `--stdin`: Pass the blob via stdin instead of a file (with `--cmd`).
+- `--stdout`: Take stdout as the new content instead of the files left (with `--cmd`).
+- `--filter`: Same as `--stdin --stdout`.
+- `--no-shell`: Run `<cmdline>` as a program with no arguments, instead of by `/bin/sh -c`; the filename is only in `GIT_STEIN_NAME`.
 
 Options to limit the target:
 - `--pattern=<glob>[;<glob>...]`: Specify the target files as wildcard globs.

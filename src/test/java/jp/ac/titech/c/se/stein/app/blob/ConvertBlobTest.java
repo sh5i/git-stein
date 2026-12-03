@@ -26,7 +26,7 @@ public class ConvertBlobTest {
         convert.requiresShell = true;
 
         final String[] cmd = convert.makeCommand("hello.txt");
-        assertArrayEquals(new String[]{"/bin/sh", "-c", "wc -l", "hello.txt"}, cmd);
+        assertArrayEquals(new String[]{"/bin/sh", "-c", "wc -l", "sh", "hello.txt"}, cmd);
     }
 
     @Test
@@ -37,7 +37,7 @@ public class ConvertBlobTest {
         convert.requiresShell = false;
 
         final String[] cmd = convert.makeCommand("hello.txt");
-        assertArrayEquals(new String[]{"wc", "hello.txt"}, cmd);
+        assertArrayEquals(new String[]{"wc"}, cmd);
     }
 
     @Test
@@ -48,13 +48,73 @@ public class ConvertBlobTest {
         convert.options = new ConvertBlob.ConvertOptions();
         convert.options.cmdline = "tr a-z A-Z";
         convert.requiresShell = true;
-        convert.isFilter = true;
+        convert.setFilter(true);
 
         final BlobEntry entry = HotEntry.ofBlob("hello.txt", "hello");
         final AnyHotEntry result = convert.rewriteBlobEntry(entry, C);
 
         assertEquals(1, result.size());
         assertEquals("HELLO", result.asBlob().getContent());
+    }
+
+    static ConvertBlob command(final String cmdline, final boolean isStdin, final boolean isStdout) {
+        final ConvertBlob convert = new ConvertBlob();
+        convert.options = new ConvertBlob.ConvertOptions();
+        convert.options.cmdline = cmdline;
+        convert.isStdin = isStdin;
+        convert.isStdout = isStdout;
+        return convert;
+    }
+
+    @Test
+    public void testInputAndOutputModes() {
+        final BlobEntry entry = HotEntry.ofBlob("hello.txt", "hello");
+
+        // file in, files out: whatever is left in the directory
+        final AnyHotEntry renamed = command("mv \"$1\" \"$1.bak\"", false, false).rewriteBlobEntry(entry, C);
+        assertEquals(1, renamed.size());
+        assertEquals("hello.txt.bak", renamed.asBlob().getName());
+        assertEquals("hello", renamed.asBlob().getContent());
+
+        // file in, stdout out
+        final AnyHotEntry upper = command("tr a-z A-Z < \"$1\"", false, true).rewriteBlobEntry(entry, C);
+        assertEquals("hello.txt", upper.asBlob().getName());
+        assertEquals("HELLO", upper.asBlob().getContent());
+
+        // stdin in, files out: the input file is not placed in the directory
+        final AnyHotEntry extracted = command("cat > out.txt", true, false).rewriteBlobEntry(entry, C);
+        assertEquals(1, extracted.size());
+        assertEquals("out.txt", extracted.asBlob().getName());
+        assertEquals("hello", extracted.asBlob().getContent());
+
+        // the filename is $1 in every mode, and also in the environment
+        final AnyHotEntry named = command("printf %s \"$1\"", true, true).rewriteBlobEntry(entry, C);
+        assertEquals("hello.txt", named.asBlob().getContent());
+        final AnyHotEntry fromEnv = command("printf %s \"$GIT_STEIN_NAME\"", true, true).rewriteBlobEntry(entry, C);
+        assertEquals("hello.txt", fromEnv.asBlob().getContent());
+    }
+
+    @Test
+    public void testNoShellRunsWithoutArguments() {
+        assumeTrue(ProcessRunner.isAvailable("cat"), "cat not available");
+
+        final ConvertBlob convert = command("cat", true, true);
+        convert.requiresShell = false;
+        final BlobEntry entry = HotEntry.ofBlob("hello.txt", "hello");
+        assertEquals("hello", convert.rewriteBlobEntry(entry, C).asBlob().getContent());
+    }
+
+    @Test
+    public void testCommandIgnoringStdin() {
+        final BlobEntry entry = HotEntry.ofBlob("big.txt", "x".repeat(1 << 20));
+        assertEquals("done", command("printf done", true, true).rewriteBlobEntry(entry, C).asBlob().getContent());
+    }
+
+    @Test
+    public void testFailureLeavesBlobUntouched() {
+        final BlobEntry entry = HotEntry.ofBlob("hello.txt", "hello");
+        assertSame(entry, command("exit 1", true, true).rewriteBlobEntry(entry, C));
+        assertSame(entry, command("rm \"$1\"; exit 1", false, false).rewriteBlobEntry(entry, C));
     }
 
     @Test
