@@ -118,6 +118,9 @@ public class Application implements Callable<Integer>, CommandLine.IExecutionStr
         @Option(names = "--extra-attributes", description = "rewrite encoding and signature in commits", order = MIDDLE)
         public boolean isRewritingExtraAttributes = false;
 
+        @Option(names = "--replace-objects", description = "read the source honoring its replace refs and grafts", order = MIDDLE)
+        public boolean isReplacingObjects = false;
+
         @SuppressWarnings("unused")
         @Option(names = "--cmdpath", split = ":", paramLabel = "<p>", description = "add packages for search for commands", order = LOW)
         void setCommandPath(final String[] paths) {
@@ -173,6 +176,10 @@ public class Application implements Callable<Integer>, CommandLine.IExecutionStr
             log.info("Starting rewriting [{}]: {} -> {}", rewriter, sourceRepo.getDirectory(), targetRepo.getDirectory());
             rewriter.setConfig(conf);
             rewriter.initialize(sourceRepo, sourceNamespace, targetRepo, targetNamespace);
+            // Replacements belong to the external source; later stages read what the first wrote.
+            if (conf.isReplacingObjects && index == 0) {
+                rewriter.getSource().setReplacingObjects(true);
+            }
             rewriter.useDefaultScope();
             // Alternates only make sense at the external boundary (first stage, distinct repos);
             // internal stages share the target's object store directly.
@@ -336,6 +343,10 @@ public class Application implements Callable<Integer>, CommandLine.IExecutionStr
 
         if (parseResult.subcommands().isEmpty()) {
             throw new ParameterException(parseResult.commandSpec().commandLine(), "No subcommands");
+        }
+        if (conf.isReplacingObjects && conf.isCachingEnabled) {
+            // The cache keys entries by their ids, which a replacement gives another content.
+            throw new ParameterException(parseResult.commandSpec().commandLine(), "--replace-objects cannot be used with --cache");
         }
         List<RewriterCommand> commands = parseResult.subcommands().stream()
                 .map(pr -> (RewriterCommand) pr.commandSpec().userObject())

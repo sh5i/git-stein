@@ -120,6 +120,7 @@ public class MyTranslator implements BlobTranslator {
 - `--alternates`: Share source objects via Git alternates to skip writing unchanged objects, which speeds up transformations where many objects are unchanged. The target repository will depend on the source's object store until repacked.
 - `--no-composite`: Stop composing multiple blob translators (see [Chaining Commands](#chaining-commands)).
 - `--extra-attributes`: Allow opportunity to rewrite the encoding and the signature fields in commits.
+- `--replace-objects`: Read the source honoring its replace refs (`refs/replace/*`, made by `git replace`) and grafts (`info/grafts`), as git does by default, so that they are baked into the result; e.g., `--replace-objects @id` bakes them alone. As in git, a graft overrides the parents of a replaced commit. Neither the replace refs nor the grafts are carried over. Cannot be used with `--cache`.
 - `--cache`: Enable persistent entry caching (see [Caching](#caching)).
 - `--mapping-mem=<num>{,K,M,G}`: Max memory for entry mapping cache. Default: 25% of max heap (see [Caching](#caching)).
 - `--cmdpath=<path>:...`: Add packages for search for commands.

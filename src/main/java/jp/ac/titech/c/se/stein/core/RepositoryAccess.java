@@ -1,5 +1,6 @@
 package jp.ac.titech.c.se.stein.core;
 
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
@@ -9,6 +10,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import jp.ac.titech.c.se.stein.entry.Entry;
+import jp.ac.titech.c.se.stein.jgit.Replacements;
 import jp.ac.titech.c.se.stein.jgit.RevWalk;
 import jp.ac.titech.c.se.stein.jgit.TreeFormatter;
 import jp.ac.titech.c.se.stein.util.RawGitObjectCodec;
@@ -56,6 +58,8 @@ public class RepositoryAccess implements AutoCloseable {
 
     protected boolean isDryRunning = false;
 
+    private Replacements replacements;
+
     /**
      * Enables or disables dry-run mode.
      * When enabled, write operations compute object IDs without persisting to the repository.
@@ -63,6 +67,42 @@ public class RepositoryAccess implements AutoCloseable {
     public void setDryRunning(final boolean isDryRunning) {
         this.isDryRunning = isDryRunning;
         log.debug("Set the dry running mode of {} to {}", repo.getDirectory(), isDryRunning);
+    }
+
+    /**
+     * Enables or disables honoring the replace refs and grafts of the repository when reading
+     * objects (other than notes), as git does by default. While disabled, objects are read as
+     * stored, with no overhead.
+     */
+    public void setReplacingObjects(final boolean isReplacingObjects) {
+        this.replacements = isReplacingObjects ? Replacements.read(repo) : null;
+    }
+
+    /**
+     * Creates a reader of the objects, honoring the replacements if enabled.
+     */
+    protected ObjectReader newReader() {
+        final ObjectReader reader = repo.newObjectReader();
+        return replacements == null ? reader : replacements.wrap(reader);
+    }
+
+    /**
+     * Creates a walk over the objects, honoring the replacements if enabled.
+     */
+    protected RevWalk newWalk() {
+        return replacements == null ? new RevWalk(repo) : new RevWalk(newReader());
+    }
+
+    /**
+     * Opens a blob, honoring the replacements if enabled.
+     */
+    private ObjectLoader openBlob(final ObjectId blobId) throws IOException {
+        if (replacements == null) {
+            return repo.getObjectDatabase().open(blobId, Constants.OBJ_BLOB);
+        }
+        try (final ObjectReader reader = newReader()) {
+            return reader.open(blobId, Constants.OBJ_BLOB);
+        }
     }
 
     public RepositoryAccess(final Repository repo) {
@@ -106,7 +146,7 @@ public class RepositoryAccess implements AutoCloseable {
      * Creates a {@link RevWalk} sorted in topological-reverse order.
      */
     public RevWalk walk() {
-        final RevWalk walk = new RevWalk(repo);
+        final RevWalk walk = newWalk();
         walk.sort(RevSort.TOPO, true);
         walk.sort(RevSort.REVERSE, true);
         return walk;
@@ -136,7 +176,7 @@ public class RepositoryAccess implements AutoCloseable {
         if (ref == null) {
             return null;
         }
-        try (final RevWalk walk = new RevWalk(repo)) {
+        try (final RevWalk walk = newWalk()) {
             return Try.io(() -> walk.parseCommit(getRefTarget(ref)));
         }
     }
@@ -194,7 +234,7 @@ public class RepositoryAccess implements AutoCloseable {
             return target != null ? getRefTarget(target) : ObjectId.zeroId();
         }
         return Try.io(() -> {
-            try (final RevWalk walk = new RevWalk(repo)) {
+            try (final RevWalk walk = newWalk()) {
                 return walk.peel(walk.parseAny(entry.id)).copy();
             }
         });
@@ -204,7 +244,7 @@ public class RepositoryAccess implements AutoCloseable {
      * Returns the object type (e.g., {@link Constants#OBJ_COMMIT}) of the given object.
      */
     public int getObjectType(final ObjectId id) {
-        try (final RevWalk walk = new RevWalk(repo)) {
+        try (final RevWalk walk = newWalk()) {
             final RevObject object = Try.io(() -> walk.parseAny(id));
             return object.getType();
         }
@@ -221,7 +261,7 @@ public class RepositoryAccess implements AutoCloseable {
      * Parses the given object ID into a {@link RevObject}.
      */
     public AnyObjectId parseAny(final ObjectId id) {
-        try (final RevWalk walk = new RevWalk(repo)) {
+        try (final RevWalk walk = newWalk()) {
             return Try.io(() -> walk.parseAny(id));
         }
     }
@@ -237,7 +277,7 @@ public class RepositoryAccess implements AutoCloseable {
      * Parses the given object ID as a tag.
      */
     public RevTag parseTag(final ObjectId id) {
-        try (final RevWalk walk = new RevWalk(repo)) {
+        try (final RevWalk walk = newWalk()) {
             return Try.io(() -> walk.parseTag(id));
         }
     }
@@ -252,7 +292,7 @@ public class RepositoryAccess implements AutoCloseable {
         Try.io(() -> {
             // Do not use TreeWalk here; TreeWalk does not provide a way to access the mode bit directly.
             // Its API getFileMode() outputs a FileMode, but it normalizes different mode bits into a standard one.
-            try (final ObjectReader reader = repo.newObjectReader()) {
+            try (final ObjectReader reader = newReader()) {
                 final CanonicalTreeParser p = new CanonicalTreeParser(null, reader, treeId);
                 while (!p.eof()) {
                     result.add(Entry.of(p.getEntryRawMode(), p.getEntryPathString(), p.getEntryObjectId(), path));
@@ -321,7 +361,7 @@ public class RepositoryAccess implements AutoCloseable {
      * Reads a blob object.
      */
     public byte[] readBlob(final ObjectId blobId) {
-        return Try.io(() -> repo.getObjectDatabase().open(blobId, Constants.OBJ_BLOB).getBytes());
+        return Try.io(() -> openBlob(blobId).getBytes());
     }
 
     /**
@@ -357,7 +397,7 @@ public class RepositoryAccess implements AutoCloseable {
      * Computes the size of a blob object.
      */
     public long getBlobSize(final ObjectId blobId) {
-        return Try.io(() -> repo.getObjectDatabase().open(blobId, Constants.OBJ_BLOB).getSize());
+        return Try.io(() -> openBlob(blobId).getSize());
     }
 
     /**

@@ -1,6 +1,7 @@
 package jp.ac.titech.c.se.stein.jgit;
 
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 
@@ -17,8 +18,27 @@ public class RevWalk extends org.eclipse.jgit.revwalk.RevWalk {
 
     private final List<RevCommit> uninterestings = new ArrayList<>();
 
+    private final boolean isClosingReader;
+
     public RevWalk(Repository repo) {
         super(repo);
+        this.isClosingReader = false;
+    }
+
+    /**
+     * Creates a walk that reads objects through the given reader, and closes it on {@link #close()}.
+     */
+    public RevWalk(ObjectReader reader) {
+        super(reader);
+        this.isClosingReader = true;
+    }
+
+    @Override
+    public void close() {
+        super.close();
+        if (isClosingReader) {
+            getObjectReader().close();
+        }
     }
 
     public void memoMarkStart(RevCommit c) throws IOException {
