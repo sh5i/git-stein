@@ -135,4 +135,32 @@ public class ReplacementsTest {
     public void testReplaceRefsAreNotCarriedOver() {
         assertTrue(replaced.getRefs().stream().noneMatch(r -> r.name.startsWith(Replacements.R_REPLACE)));
     }
+
+    @Test
+    public void testFewReplacements() throws IOException {
+        // grafts alone, then a single replace ref: the fewest that a chain lookup must handle
+        try (final RepositoryAccess ra = TestRepo.create(true)) {
+            final ObjectId a, b;
+            try (final ObjectInserter inserter = ra.repo.newObjectInserter()) {
+                final Context c = Context.init().with(Context.Key.inserter, inserter);
+                final PersonIdent who = new PersonIdent("T", "t@example.com", 0, 0);
+                final ObjectId tree = ra.writeTree(List.of(Entry.ofBlob("f.txt", ra.writeBlob("a".getBytes(), c))), c);
+                a = ra.writeCommit(RepositoryAccess.NO_PARENTS, tree, who, who, "a", c);
+                b = ra.writeCommit(new ObjectId[]{a}, tree, who, who, "b", c);
+                inserter.flush();
+            }
+            final Path grafts = ra.repo.getDirectory().toPath().resolve(Replacements.GRAFTS);
+            Files.createDirectories(grafts.getParent());
+            Files.writeString(grafts, b.name() + "\n");
+
+            final Replacements graftsOnly = Replacements.read(ra.repo);
+            assertEquals(a, graftsOnly.resolve(a));
+            try (final RevWalk walk = new RevWalk(graftsOnly.wrap(ra.repo.newObjectReader()))) {
+                assertEquals(0, walk.parseCommit(b).getParentCount());
+            }
+
+            ra.applyRefUpdate(RefEntry.of(Replacements.R_REPLACE + a.name(), b));
+            assertEquals(b, Replacements.read(ra.repo).resolve(a));
+        }
+    }
 }

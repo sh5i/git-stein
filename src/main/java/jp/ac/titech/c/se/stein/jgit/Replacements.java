@@ -127,7 +127,8 @@ public class Replacements {
      */
     public ObjectId resolve(final AnyObjectId id) {
         ObjectId result = id.toObjectId();
-        for (int i = 0; i < replacements.size(); i++) {
+        // a chain through n replacements takes n + 1 lookups to reach its end
+        for (int i = 0; i <= replacements.size(); i++) {
             final ObjectId next = replacements.get(result);
             if (next == null) {
                 return result;
