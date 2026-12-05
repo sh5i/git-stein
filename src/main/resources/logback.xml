@@ -4,7 +4,7 @@
    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
       <target>System.out</target>
       <encoder>
-         <pattern>%d [%thread] %-5level %logger:%line -- %msg%n</pattern>
+         <pattern>%d [%thread] %-5level %replace(%logger){'^jp\.ac\.titech\.c\.se\.stein\.', ''}:%line -- %msg%n</pattern>
       </encoder>
    </appender>
 
