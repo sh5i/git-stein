@@ -4,6 +4,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -267,7 +268,12 @@ public class RepositoryRewriter implements RewriterCommand {
         commitCount = count;
         final Progress progress = new Progress("Rewriting root trees", count);
 
-        final ForkJoinPool pool = new ForkJoinPool(config.nthreads);
+        final AtomicInteger workers = new AtomicInteger();
+        final ForkJoinPool pool = new ForkJoinPool(config.nthreads, p -> {
+            final ForkJoinWorkerThread thread = ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(p);
+            thread.setName(String.format("w%02d", workers.incrementAndGet()));
+            return thread;
+        }, null, false);
         try {
             final int characteristics = Spliterator.DISTINCT | Spliterator.IMMUTABLE | Spliterator.NONNULL | Spliterator.SIZED;
             final Spliterator<RevCommit> split = Spliterators.spliterator(walk.iterator(), count, characteristics);
