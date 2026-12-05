@@ -12,6 +12,7 @@ import java.util.stream.StreamSupport;
 import com.google.common.cache.CacheBuilder;
 import jp.ac.titech.c.se.stein.core.*;
 import jp.ac.titech.c.se.stein.core.cache.*;
+import jp.ac.titech.c.se.stein.util.Progress;
 import jp.ac.titech.c.se.stein.util.RawGitObjectCodec;
 import jp.ac.titech.c.se.stein.entry.*;
 import jp.ac.titech.c.se.stein.jgit.RevWalk;
@@ -52,6 +53,11 @@ public class RepositoryRewriter implements RewriterCommand {
     private final AtomicLong blobCacheMisses = new AtomicLong();
     private final AtomicLong treeCacheHits = new AtomicLong();
     private final AtomicLong treeCacheMisses = new AtomicLong();
+
+    /**
+     * The number of commits to rewrite, counted before rewriting in parallel; 0 if not counted.
+     */
+    private long commitCount = 0;
 
     private static final int BYTES_PER_ENTRY = 300;
 
@@ -233,12 +239,15 @@ public class RepositoryRewriter implements RewriterCommand {
     protected void rewriteCommits(final RevWalk walk, final Context c) {
         target.openInserter(ins -> {
             final Context uc = c.with(Key.inserter, ins);
+            final Progress progress = new Progress("Rewriting commits", commitCount);
             try (walk) {
                 for (final RevCommit commit : walk) {
                     rewriteCommit(commit, uc);
                     commit.disposeBody();
+                    progress.tick();
                 }
             }
+            progress.finish();
         });
     }
 
@@ -255,6 +264,8 @@ public class RepositoryRewriter implements RewriterCommand {
         }
         Try.io(walk::memoReset);
         log.info("Parallel rewriting: {} commits with {} threads", count, config.nthreads);
+        commitCount = count;
+        final Progress progress = new Progress("Rewriting root trees", count);
 
         final ForkJoinPool pool = new ForkJoinPool(config.nthreads);
         try {
@@ -267,8 +278,10 @@ public class RepositoryRewriter implements RewriterCommand {
                     final Context uc = cxts.computeIfAbsent(id, k -> c.with(Key.inserter, target.getInserter()));
                     final Context uuc = uc.with(Key.rev, commit, Key.commit, commit);
                     resolveRootTree(commit.getTree().getId(), uuc);
+                    progress.tick();
                 });
             }).join();
+            progress.finish();
         } finally {
             log.debug("Pool stats: steal={}, threads={}", pool.getStealCount(), cxts.size());
             pool.shutdown();
