@@ -41,8 +41,12 @@ public interface SingleEntry extends Comparable<SingleEntry> {
 
     /**
      * Returns the full path ({@code directory/name}), or just the name if directory is {@code null}.
+     * The path of a root tree is {@code /}.
      */
     default String getPath() {
+        if (isRoot()) {
+            return "/";
+        }
         return getDirectory() != null ? getDirectory() + "/" + getName() : getName();
     }
 

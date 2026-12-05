@@ -103,7 +103,7 @@ public class Context implements Map<Context.Key, Object> {
     protected static String getStringValue(final Key key, final Object value) {
         return switch (key) {
             case commit -> ((RevCommit) value).name();
-            case path -> '"' + (String) value + '"';
+            case path -> '"' + (((String) value).isEmpty() ? "/" : (String) value) + '"';
             case entry -> value.toString();
             case tag -> ((RevTag) value).name();
             case ref -> ((RefEntry) value).name;
